@@ -18,6 +18,11 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         WHERE k.id = ${id} AND k.udhetim_id = u.id AND u.shofer_id = ${userId}
           AND k.status = 'ne_pritje' AND u.vende > 0
         RETURNING k.id, k.udhetim_id
+      ), notified AS (
+        INSERT INTO njoftimet (kerkesa_id, udhetar_id, lloji)
+        SELECT k.id, k.udhetar_id, 'pranuar' FROM kerkesat k JOIN accepted a ON a.id = k.id
+        ON CONFLICT (kerkesa_id, lloji) DO NOTHING
+        RETURNING id
       ), reduced AS (
         UPDATE udhetimet u SET vende = u.vende - 1
         FROM accepted a WHERE u.id = a.udhetim_id
