@@ -7,30 +7,35 @@ export const dynamic = "force-dynamic";
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
   const userId = session?.user?.id;
-  if (!userId || !/^\d+$/.test(userId)) return Response.json({ error: "Hyr në llogari para se të pranosh." }, { status: 401 });
+  if (!userId || !/^\d+$/.test(userId)) {
+    return Response.json({ error: "Hyr në llogari para se të pranosh." }, { status: 401 });
+  }
+
   const { id } = await params;
+  if (!/^\d+$/.test(id) || id.replace(/^0+/, "") === "") {
+    return Response.json({ error: "ID-ja e kërkesës nuk është e vlefshme." }, { status: 400 });
+  }
+
   try {
     const sql = getSql();
-    const result = await sql`
-      WITH accepted AS (
-        UPDATE kerkesat k SET status = 'pranuar', pergjigjur_me = NOW()
-        FROM udhetimet u
-        WHERE k.id = ${id} AND k.udhetim_id = u.id AND u.shofer_id = ${userId}
-          AND k.status = 'ne_pritje' AND u.vende > 0
-        RETURNING k.id, k.udhetim_id
-      ), notified AS (
-        INSERT INTO njoftimet (kerkesa_id, udhetar_id, lloji)
-        SELECT k.id, k.udhetar_id, 'pranuar' FROM kerkesat k JOIN accepted a ON a.id = k.id
-        ON CONFLICT (kerkesa_id, lloji) DO NOTHING
-        RETURNING id
-      ), reduced AS (
-        UPDATE udhetimet u SET vende = u.vende - 1
-        FROM accepted a WHERE u.id = a.udhetim_id
-        RETURNING u.id
-      )
-      SELECT a.id FROM accepted a JOIN reduced r ON r.id = a.udhetim_id`;
-    if (!result.length) return Response.json({ error: "Kërkesa është trajtuar, nuk ka vende, ose nuk je shoferi pronar." }, { status: 409 });
-    return Response.json({ accepted: true });
+    const rows = await sql`SELECT * FROM prano_kerkese(${id}::BIGINT, ${userId}::TEXT)`;
+    const result = rows[0] as { outcome: string; udhetim_id: string | null } | undefined;
+    switch (result?.outcome) {
+      case "accepted":
+        return Response.json({ accepted: true, tripId: result.udhetim_id });
+      case "already_accepted":
+        return Response.json({ accepted: true, alreadyAccepted: true, tripId: result.udhetim_id });
+      case "forbidden":
+        return Response.json({ error: "Pranimi lejohet vetëm për shoferin pronar." }, { status: 403 });
+      case "not_found":
+        return Response.json({ error: "Kërkesa nuk u gjet." }, { status: 404 });
+      case "no_seats":
+        return Response.json({ error: "Nuk ka vende të lira për këtë kërkesë." }, { status: 409 });
+      case "not_pending":
+        return Response.json({ error: "Kërkesa nuk është më në pritje." }, { status: 409 });
+      default:
+        return Response.json({ error: "Pranimi nuk u krye." }, { status: 409 });
+    }
   } catch {
     return Response.json({ error: "Pranimi nuk u ruajt. Provo përsëri." }, { status: 503 });
   }
