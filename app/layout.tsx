@@ -12,5 +12,5 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const session = await getServerSession(authOptions);
-  return <html lang="sq"><body><Pwa /><NjoftimetLive kycur={Boolean(session?.user?.id)} />{children}</body></html>;
+  return <html lang="sq"><body><Pwa />{children}<NjoftimetLive kycur={Boolean(session?.user?.id)} /></body></html>;
 }
